@@ -36,7 +36,7 @@ pub enum SliceState {
 }
 
 /// The expected checksums for one slice, from a PAR2 IFSC packet.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SliceDigest {
     pub md5: Md5Hash,
     pub crc32: u32,
@@ -124,8 +124,7 @@ impl SliceVerifier {
         };
         let end_g = self.file_bounds[file_index + 1];
         let (w0, w1) = (offset, offset + len);
-        for gi in start_g..end_g {
-            let cell = &mut self.cells[gi];
+        for (gi, cell) in self.cells.iter_mut().enumerate().take(end_g).skip(start_g) {
             if cell.state != SliceState::Unknown {
                 continue;
             }
@@ -184,6 +183,11 @@ impl SliceVerifier {
     /// The verdict of every slice, in global index order.
     pub fn states(&self) -> Vec<SliceState> {
         self.cells.iter().map(|c| c.state).collect()
+    }
+
+    /// The set's slice size.
+    pub fn slice_size(&self) -> u64 {
+        self.slice_size
     }
 
     /// Total number of slices in the set.
@@ -280,6 +284,28 @@ mod tests {
             );
         }
         assert!(v.is_complete());
+    }
+
+    #[test]
+    fn multi_file_writes_return_global_indices() {
+        let (first, _) = one_file(250, 100); // global slices 0..3
+        let (second, _) = one_file(200, 100); // global slices 3..5
+        let (third, _) = one_file(150, 100); // global slices 5..7
+        let layout = SliceLayout {
+            slice_size: 100,
+            files: [first, second, third]
+                .into_iter()
+                .flat_map(|l| l.files)
+                .collect(),
+        };
+        let mut v = SliceVerifier::new(&layout);
+
+        // A middle file must report global indices and stop at its own bound.
+        assert_eq!(v.mark_written(1, 0, 200), vec![3, 4]);
+        // Neighbouring files are untouched by that write.
+        assert_eq!(v.mark_written(0, 0, 250), vec![0, 1, 2]);
+        assert_eq!(v.mark_written(2, 100, 50), vec![6]);
+        assert_eq!(v.mark_written(2, 0, 100), vec![5]);
     }
 
     #[test]
