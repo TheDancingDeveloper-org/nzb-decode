@@ -16,6 +16,10 @@ jobs:
     runs-on: [rust-unpriv]
     steps:
       - uses: actions/checkout@v7
+      - name: Use writable rustup and cargo homes (runner image toolchain dir is read-only)
+        run: |
+          echo "RUSTUP_HOME=$RUNNER_TEMP/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$RUNNER_TEMP/cargo" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt,clippy
